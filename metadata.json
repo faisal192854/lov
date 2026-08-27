@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Zero-Credit Extension",
+  "description": "Zero-Credit Console Script with credential-gated authentication, centralized administration dashboard, granular duration validity, and multi-device session management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
