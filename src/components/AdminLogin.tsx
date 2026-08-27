@@ -38,7 +38,7 @@ export default function AdminLogin() {
 
   const handleUseDefaultAdmin = () => {
     setEmail('faisalahmed1928@gmail.com');
-    setPassword('admin12345');
+    setPassword('19281928');
   };
 
   return (

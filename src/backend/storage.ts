@@ -91,16 +91,25 @@ export function calculateExpiration(durationValue: number, durationUnit: Duratio
 export async function initializeStorage() {
   loadDatabase();
 
-  // Check if admin user exists
-  const hasAdmin = Object.values(db.users).some(u => u.role === 'admin');
-  if (!hasAdmin) {
-    const adminPassword = 'admin12345';
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(adminPassword, salt);
+  const adminEmail = 'faisalahmed1928@gmail.com';
+  const adminPassword = '19281928';
+  const salt = await bcrypt.genSalt(10);
+  const passwordHash = await bcrypt.hash(adminPassword, salt);
 
+  // Find existing admin or user with this email
+  const existingUser = Object.values(db.users).find(u => u.email.toLowerCase() === adminEmail.toLowerCase());
+
+  if (existingUser) {
+    existingUser.role = 'admin';
+    existingUser.status = 'active';
+    existingUser.passwordHash = passwordHash;
+    existingUser.expiresAt = null;
+    existingUser.durationUnit = 'lifetime';
+    existingUser.updatedAt = Date.now();
+  } else {
     const defaultAdmin: User = {
       id: crypto.randomUUID(),
-      email: 'faisalahmed1928@gmail.com',
+      email: adminEmail,
       passwordHash,
       name: 'System Administrator',
       role: 'admin',
@@ -109,31 +118,34 @@ export async function initializeStorage() {
       expiresAt: null, // Lifetime admin
       durationUnit: 'lifetime',
       maxDevices: 10,
-      notes: 'Default master administrator account',
+      notes: 'Master administrator account',
       updatedAt: Date.now()
     };
 
     db.users[defaultAdmin.id] = defaultAdmin;
 
-    // Create a demo provisioned user as well
-    const demoUserPassword = 'user12345';
-    const demoHash = await bcrypt.hash(demoUserPassword, salt);
-    const demoUser: User = {
-      id: crypto.randomUUID(),
-      email: 'pro_developer@zerocredit.io',
-      passwordHash: demoHash,
-      name: 'Dev Pro User',
-      role: 'user',
-      status: 'active',
-      createdAt: Date.now(),
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
-      durationValue: 1,
-      durationUnit: 'month',
-      maxDevices: 3,
-      notes: 'Initial provisioned subscriber',
-      updatedAt: Date.now()
-    };
-    db.users[demoUser.id] = demoUser;
+    // Create a demo provisioned user as well if no users exist
+    const hasDemo = Object.values(db.users).some(u => u.role === 'user');
+    if (!hasDemo) {
+      const demoUserPassword = 'user12345';
+      const demoHash = await bcrypt.hash(demoUserPassword, salt);
+      const demoUser: User = {
+        id: crypto.randomUUID(),
+        email: 'pro_developer@zerocredit.io',
+        passwordHash: demoHash,
+        name: 'Dev Pro User',
+        role: 'user',
+        status: 'active',
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
+        durationValue: 1,
+        durationUnit: 'month',
+        maxDevices: 3,
+        notes: 'Initial provisioned subscriber',
+        updatedAt: Date.now()
+      };
+      db.users[demoUser.id] = demoUser;
+    }
 
     addAuditLogInternal({
       action: 'USER_PROVISIONED',
@@ -143,9 +155,9 @@ export async function initializeStorage() {
       targetUserEmail: defaultAdmin.email,
       details: 'System initialized default administrative credentials'
     });
-
-    persistDatabase();
   }
+
+  persistDatabase();
 }
 
 // Internal audit logging
