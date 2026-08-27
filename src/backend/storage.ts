@@ -18,8 +18,9 @@ interface DatabaseSchema {
   auditLogs: AuditLog[];
 }
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'database.json');
+const IS_VERCEL = Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV) || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = process.env.STORAGE_DIR || (IS_VERCEL ? path.join('/tmp', 'zerocredit_data') : path.join(process.cwd(), 'data'));
+const DB_FILE = process.env.STORAGE_FILE_PATH || path.join(DATA_DIR, 'database.json');
 
 // In-memory active state
 let db: DatabaseSchema = {
@@ -35,7 +36,7 @@ function ensureDataDir() {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
   } catch (err) {
-    console.error('Failed to create data directory:', err);
+    console.warn('Storage directory initialization warning (using memory state if read-only):', err);
   }
 }
 
@@ -45,7 +46,7 @@ function persistDatabase() {
     ensureDataDir();
     fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf-8');
   } catch (err) {
-    console.error('Failed to persist database to disk:', err);
+    console.warn('Persistence warning (non-fatal):', err);
   }
 }
 
@@ -65,7 +66,7 @@ function loadDatabase() {
       }
     }
   } catch (err) {
-    console.error('Failed to load database from disk, initializing fresh state:', err);
+    console.warn('Failed to load database from disk, initializing fresh in-memory state:', err);
   }
 }
 
@@ -91,8 +92,8 @@ export function calculateExpiration(durationValue: number, durationUnit: Duratio
 export async function initializeStorage() {
   loadDatabase();
 
-  const adminEmail = 'faisalahmed1928@gmail.com';
-  const adminPassword = '19281928';
+  const adminEmail = (process.env.ADMIN_EMAIL || 'faisalahmed1928@gmail.com').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || '19281928';
   const salt = await bcrypt.genSalt(10);
   const passwordHash = await bcrypt.hash(adminPassword, salt);
 

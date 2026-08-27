@@ -80,6 +80,24 @@ export default function AdminDashboard() {
   // User Sessions View State
   const [viewingUserSessions, setViewingUserSessions] = useState<UserSummary | null>(null);
 
+  // Custom Confirmation Modals State (replaces iframe-blocked window.confirm)
+  const [userToDelete, setUserToDelete] = useState<{ id: string; email: string; name?: string } | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const [userToRevokeSessions, setUserToRevokeSessions] = useState<{ id: string; email: string } | null>(null);
+  const [revokingSessions, setRevokingSessions] = useState(false);
+
+  // Action toast notification
+  const [actionToast, setActionToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setActionToast({ type, message });
+    setTimeout(() => {
+      setActionToast(prev => (prev?.message === message ? null : prev));
+    }, 4000);
+  };
+
   const navigate = useNavigate();
   const token = localStorage.getItem('adminToken');
 
@@ -256,62 +274,92 @@ export default function AdminDashboard() {
         body: JSON.stringify({ newPassword: resetPasswordValue })
       });
 
+      const data = await res.json();
       if (res.ok) {
         setResettingUser(null);
         setResetPasswordValue('');
+        showToast('Password reset successfully', 'success');
         await fetchAuditLogs();
+      } else {
+        showToast(data.message || 'Failed to reset password', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      showToast(err.message || 'Error resetting password', 'error');
     } finally {
       setResettingPassword(false);
     }
   };
 
-  const handleDeleteUser = async (id: string, email: string) => {
-    if (!window.confirm(`Are you sure you want to permanently delete user "${email}"? This will terminate all active sessions.`)) {
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!userToDelete) return;
+    setDeletingUser(true);
+    setDeleteError('');
 
     try {
-      const res = await fetch(`/api/admin/users/${id}`, {
+      const res = await fetch(`/api/admin/users/${userToDelete.id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
+      const data = await res.json();
       if (res.ok) {
+        const deletedEmail = userToDelete.email;
+        setUserToDelete(null);
+        showToast(`User "${deletedEmail}" deleted permanently`, 'success');
         await loadAllData();
+      } else {
+        setDeleteError(data.message || 'Failed to delete user');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setDeleteError(err.message || 'Network error while deleting user');
+    } finally {
+      setDeletingUser(false);
     }
   };
 
-  const handleRevokeSession = async (sessionId: string) => {
+  const handleRevokeSession = async (sessionId: string, deviceId?: string) => {
     try {
       const res = await fetch(`/api/admin/sessions/${sessionId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
+      const data = await res.json();
       if (res.ok) {
+        showToast(`Device session ${deviceId ? `(${deviceId})` : ''} revoked successfully`, 'success');
         await loadAllData();
+      } else {
+        showToast(data.message || 'Failed to revoke session', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      showToast(err.message || 'Network error while revoking session', 'error');
     }
   };
 
-  const handleRevokeAllUserSessions = async (userId: string) => {
-    if (!window.confirm("Revoke all active device sessions for this user? They will be forced to log in again.")) return;
+  const handleConfirmRevokeAllUserSessions = async () => {
+    if (!userToRevokeSessions) return;
+    setRevokingSessions(true);
+
     try {
-      const res = await fetch(`/api/admin/users/${userId}/sessions`, {
+      const res = await fetch(`/api/admin/users/${userToRevokeSessions.id}/sessions`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
+      const data = await res.json();
       if (res.ok) {
+        const targetEmail = userToRevokeSessions.email;
+        setUserToRevokeSessions(null);
+        showToast(`All active sessions revoked for ${targetEmail}`, 'success');
         await loadAllData();
+      } else {
+        showToast(data.message || 'Failed to revoke sessions', 'error');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      showToast(err.message || 'Network error revoking sessions', 'error');
+    } finally {
+      setRevokingSessions(false);
     }
   };
 
@@ -688,7 +736,10 @@ export default function AdminDashboard() {
 
                                 {user.role !== 'admin' && (
                                   <button
-                                    onClick={() => handleDeleteUser(user.id, user.email)}
+                                    onClick={() => {
+                                      setDeleteError('');
+                                      setUserToDelete({ id: user.id, email: user.email, name: user.name });
+                                    }}
                                     className="p-1.5 text-zinc-500 hover:text-red-400 hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                                     title="Delete Account"
                                   >
@@ -1156,7 +1207,10 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-between pt-4 border-t border-zinc-800">
                 <button
                   type="button"
-                  onClick={() => handleRevokeAllUserSessions(editingUser.id)}
+                  onClick={() => {
+                    setUserToRevokeSessions({ id: editingUser.id, email: editingUser.email });
+                    setEditingUser(null);
+                  }}
                   className="text-xs text-red-400 hover:underline cursor-pointer"
                 >
                   Revoke All Active Sessions
@@ -1277,7 +1331,7 @@ export default function AdminDashboard() {
                     </div>
                     <button
                       onClick={async () => {
-                        await handleRevokeSession(sess.sessionId);
+                        await handleRevokeSession(sess.sessionId, sess.deviceId);
                         setViewingUserSessions(null);
                       }}
                       className="text-xs bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
@@ -1291,8 +1345,8 @@ export default function AdminDashboard() {
 
             <div className="mt-6 pt-4 border-t border-zinc-800 flex justify-between items-center">
               <button
-                onClick={async () => {
-                  await handleRevokeAllUserSessions(viewingUserSessions.id);
+                onClick={() => {
+                  setUserToRevokeSessions({ id: viewingUserSessions.id, email: viewingUserSessions.email });
                   setViewingUserSessions(null);
                 }}
                 className="text-xs text-red-400 hover:underline cursor-pointer"
@@ -1306,6 +1360,148 @@ export default function AdminDashboard() {
                 Done
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 5: DELETE USER CONFIRMATION (IN-APP MODAL)         */}
+      {/* ======================================================== */}
+      {userToDelete && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-red-500/30 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in fade-in duration-150">
+            <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center mb-4 text-red-400">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+
+            <h3 className="text-lg font-bold text-white mb-1">
+              Delete User Account
+            </h3>
+            <p className="text-xs text-zinc-400 mb-4">
+              Are you sure you want to permanently delete user account <span className="text-white font-mono font-semibold">{userToDelete.email}</span>?
+            </p>
+
+            <div className="bg-red-500/5 border border-red-500/15 rounded-xl p-3.5 mb-6 space-y-1 text-[11px] text-red-300/90">
+              <p className="font-semibold text-red-400">Warning: This action is permanent!</p>
+              <ul className="list-disc list-inside space-y-0.5 text-zinc-400 text-[11px]">
+                <li>All active device sessions will be instantly severed</li>
+                <li>Extension access will immediately be revoked</li>
+                <li>All local access credentials will be purged</li>
+              </ul>
+            </div>
+
+            {deleteError && (
+              <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-400">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => {
+                  setUserToDelete(null);
+                  setDeleteError('');
+                }}
+                className="px-4 py-2.5 text-xs font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={handleConfirmDelete}
+                className="bg-red-600 hover:bg-red-500 text-white px-5 py-2.5 rounded-xl font-semibold text-xs transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer shadow-lg shadow-red-950"
+              >
+                {deletingUser ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 6: REVOKE ALL USER SESSIONS CONFIRMATION          */}
+      {/* ======================================================== */}
+      {userToRevokeSessions && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-amber-500/30 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in fade-in duration-150">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-4 text-amber-400">
+              <Smartphone className="w-6 h-6" />
+            </div>
+
+            <h3 className="text-lg font-bold text-white mb-1">
+              Revoke All Active Sessions
+            </h3>
+            <p className="text-xs text-zinc-400 mb-4">
+              Disconnect all active browser extension devices for <span className="text-white font-mono font-semibold">{userToRevokeSessions.email}</span>?
+            </p>
+            <p className="text-xs text-zinc-500 mb-6">
+              The user will immediately be required to log in again on any active extensions.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={revokingSessions}
+                onClick={() => setUserToRevokeSessions(null)}
+                className="px-4 py-2.5 text-xs font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={revokingSessions}
+                onClick={handleConfirmRevokeAllUserSessions}
+                className="bg-amber-500 hover:bg-amber-400 text-black px-5 py-2.5 rounded-xl font-semibold text-xs transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                {revokingSessions ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Revoking...</span>
+                  </>
+                ) : (
+                  <span>Revoke All Devices</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* FLOATING ACTION TOAST                                    */}
+      {/* ======================================================== */}
+      {actionToast && (
+        <div className="fixed bottom-6 right-6 z-50">
+          <div className={`flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200 ${
+            actionToast.type === 'success'
+              ? 'bg-emerald-950/90 border-emerald-500/30 text-emerald-300 shadow-emerald-950/50'
+              : 'bg-red-950/90 border-red-500/30 text-red-300 shadow-red-950/50'
+          }`}>
+            {actionToast.type === 'success' ? (
+              <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+            )}
+            <span>{actionToast.message}</span>
+            <button
+              onClick={() => setActionToast(null)}
+              className="ml-2 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              &times;
+            </button>
           </div>
         </div>
       )}

@@ -39,16 +39,10 @@ import {
 } from './extension-source';
 
 export const getResolvedBackendUrl = () => {
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (hostname.includes('localhost') || hostname.includes('127.0.0.1')) {
-      return window.location.origin;
-    }
-    if (hostname.includes('run.app') || hostname.includes('vercel.app')) {
-      return window.location.origin;
-    }
+  if (typeof window !== 'undefined' && window.location && window.location.origin) {
+    return window.location.origin;
   }
-  return window.location.origin;
+  return '';
 };
 
 const ExtensionCredentialStatus = () => {

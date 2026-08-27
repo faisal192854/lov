@@ -385,12 +385,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
       const tab = tabs && tabs[0];
-      if (tab && tab.url && (tab.url.includes('lovable.dev') || tab.url.includes('ais-') || tab.url.includes('localhost'))) {
+      if (tab && tab.url && !tab.url.startsWith('chrome://') && !tab.url.startsWith('edge://') && !tab.url.startsWith('about:')) {
         let title = tab.title ? tab.title.split(' - ')[0] : 'Workspace';
         wsBanner.textContent = '● Connected: ' + title;
         wsBanner.className = 'ws-banner ws-connected';
       } else {
-        wsBanner.textContent = '○ No supported workspace active';
+        wsBanner.textContent = '○ No active web workspace';
         wsBanner.className = 'ws-banner ws-disconnected';
       }
     });
